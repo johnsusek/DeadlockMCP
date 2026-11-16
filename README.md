@@ -11,7 +11,7 @@ Connect it to an MCP client with an agent and ask for things like "find the pane
 
 The server installs an addon that uses the dev tools to update the UI. The agent inspects the live panel tree, tries CSS and JS in the running game, takes screenshots to check the result, and then compiles the change into a mod VPK.
 
-> ⚠️ **Status: Alpha.** Tested only on Bazzite (KDE Wayland) with Proton, Deadlock build #6,861 (Nov 2026). Other Linux setups may work but are untested. Windows and macOS aren't supported yet; help supporting other platforms is welcome.
+> ⚠️ **Status: Alpha.** Tested only on Bazzite (KDE Wayland) with Proton, Deadlock build #6,861 (Nov 2026). Other distros, and Flatpak or Snap Steam, should work but are untested. Windows and macOS aren't supported yet; help supporting other platforms is welcome.
 
 ## Getting started
 
@@ -23,12 +23,12 @@ You need Linux with Deadlock installed through Steam (running under Proton) and 
      "mcpServers": {
        "deadlock": {
          "command": "uvx",
-         "args": ["deadlock-mcp"]
+         "args": ["deadlock-mcp@latest"]
        }
      }
    }
    ```
-   With Claude Code: `claude mcp add deadlock -- uvx deadlock-mcp`. Paths are auto-detected; [TECH.md](TECH.md#environment-overrides) lists the environment variables to override them.
+   With Claude Code: `claude mcp add deadlock -- uvx deadlock-mcp@latest`. `@latest` picks up new releases when the server starts. Paths are auto-detected; [TECH.md](TECH.md#environment-overrides) lists the environment variables to override them.
 2. **Ask your agent to set it up.** It runs `setup`, which downloads [Source 2 Viewer CLI](https://github.com/ValveResourceFormat/ValveResourceFormat) and [CSDK 13](https://deadlockmodding.pages.dev/modding-tools/csdk-13) (about 1.6 GB) and creates a Wine prefix for the compiler. If the CSDK download fails, it asks you to download the `.7z` into `~/Downloads` yourself. `setup` also lists any missing system tools (`7z`, `xdotool`, ImageMagick, `umu-run`) with the install command for your distro.
 3. **Ask it to start the game**: it runs `bridge_install`, then `launch_game(map="new_player_basics")`. The game boots straight into a sandbox match with the full HUD, ready for changes.
 
@@ -116,6 +116,10 @@ It doesn't install system packages.
 * **`~/.cache/deadlock-mcp/`**: decompiled sources, launch and watcher logs.
 
 No shipped game files are changed. Agent-launched games are for building mods: play your matches from a normal Steam launch, which doesn't load the bridge.
+
+## Development
+
+To work on the server itself, clone the repo; [TECH.md](TECH.md) covers the dev install, tests and how it works.
 
 ## License
 
