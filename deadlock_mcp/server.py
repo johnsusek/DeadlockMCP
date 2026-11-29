@@ -313,19 +313,22 @@ async def quit_game() -> str:
 
 
 @tool
-async def screenshot(max_width: int = 1600, crop: str | None = None, full_screen: bool = False) -> Image | str:
+async def screenshot(max_width: int = 1600, crop: str | None = None,
+                     full_screen: bool = False) -> Image | list[str | Image] | str:
     """Capture the game and return it as an image.
 
     By default grabs the Deadlock window itself via X11 (works even when other windows cover it,
     no focus change). If the window can't be captured (minimised, not found) this is an error, not
     a picture of the desktop. full_screen=True captures the whole screen instead, other windows
-    included.
+    included. An all-black capture (the game stops drawing after the display wakes from power
+    saving) makes the game redraw by toggling its fullscreen state, then captures again.
     crop: 'WxH+X+Y' in captured-image pixels (the game window's, e.g. '800x800+0+1100' for the
     bottom-left HUD), applied before resizing — use it to inspect small HUD details. A crop that
     fails is an error, not an uncropped image.
     """
-    data, fmt = await game.screenshot(max_width, crop, full_screen)
-    return Image(data=data, format=fmt)
+    data, fmt, note = await game.screenshot(max_width, crop, full_screen)
+    image = Image(data=data, format=fmt)
+    return [note, image] if note else image
 
 
 # ============================================================================ reading the game's UI

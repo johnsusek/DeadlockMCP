@@ -127,52 +127,98 @@ def check_crop(crop: str | None) -> None:
         raise DeadlockError(f"crop must look like 'WxH+X+Y' (e.g. '800x800+0+1100'), got {crop!r}")
 
 
-async def screenshot(max_width: int = 1600, crop: str | None = None, full_screen: bool = False) -> tuple[bytes, str]:
-    """(image bytes, 'jpeg' | 'png'). Captures the game window via X11, or the whole screen with full_screen.
+WHOLE_SCREEN_HINT = "pass full_screen=True to capture the whole screen instead"
+FIND_WINDOW = ["xdotool", "search", "--name", "^Deadlock$"]
+BLACK_FRAME_CAUSE = "it stops drawing when the display wakes from power saving"
+
+
+async def _find_window(env: dict) -> str:
+    code, out = await _run(FIND_WINDOW, env, timeout=10)
+    if code != 0 or not out.split():
+        raise DeadlockError(f"no Deadlock window found on the X display (is the game running?); {WHOLE_SCREEN_HINT}")
+    return out.split()[0]
+
+
+async def _capture_screen(raw: Path, env: dict) -> None:
+    tools = [[t, "-b", "-n", "-f", "-o", str(raw)] for t in [shutil.which("spectacle")] if t]
+    tools += [[t, str(raw)] for t in [shutil.which("grim")] if t]
+    if not tools:
+        raise DeadlockError("no full-screen screenshot tool found (spectacle or grim)")
+    errors = []
+
+    for cmd in tools:
+        code, out = await _run(cmd, env)
+        if raw.is_file():
+            return
+        errors.append(f"{Path(cmd[0]).name} failed (exit {code}): {out[-400:]}")
+
+    raise DeadlockError("screenshot failed:\n" + "\n".join(errors))
+
+
+async def _capture_window(raw: Path, env: dict) -> None:
+    if not (shutil.which("xdotool") and shutil.which("import")):
+        raise DeadlockError(f"capturing the game window needs xdotool and ImageMagick (import); {WHOLE_SCREEN_HINT}")
+    code, out = await _run(["import", "-window", await _find_window(env), str(raw)], env)
+    if raw.is_file():
+        return
+    # import cannot read an unmapped window and fails with an unrelated message, so say what is wrong
+    code, visible = await _run([*FIND_WINDOW[:2], "--onlyvisible", *FIND_WINDOW[2:]], env, timeout=10)
+    if not (code == 0 and visible.split()):
+        raise DeadlockError("the Deadlock window is minimised or hidden, so it can't be captured (in fullscreen "
+                            f"it minimises itself when it loses focus); restore it, or {WHOLE_SCREEN_HINT}")
+    raise DeadlockError(f"capturing the Deadlock window failed: {out[-400:].strip()}; {WHOLE_SCREEN_HINT}")
+
+
+async def _is_black(image: Path, magick: str, env: dict) -> bool:
+    code, out = await _run([magick, str(image), "-format", "%[fx:maxima]", "info:"], env, timeout=60)
+    return code == 0 and out.strip() == "0"
+
+
+async def _redraw(env: dict) -> None:
+    """Toggle the game window's fullscreen state twice (back to where it started): the resize makes the game rebuild
+    the Vulkan swapchain it dropped when the display slept, so it draws again. Sends no keys to the game."""
+    win = await _find_window(env)
+
+    for _ in range(2):
+        code, out = await _run(["xdotool", "windowstate", "--toggle", "FULLSCREEN", win], env, timeout=10)
+        if code != 0:
+            raise DeadlockError(f"the game is drawing a black frame ({BLACK_FRAME_CAUSE}), and toggling its fullscreen "
+                                f"state to fix that failed (xdotool 3.2021 or newer has windowstate): {out[-300:].strip()}")
+        await asyncio.sleep(1.5)
+
+
+async def screenshot(max_width: int = 1600, crop: str | None = None,
+                     full_screen: bool = False) -> tuple[bytes, str, str | None]:
+    """(image bytes, 'jpeg' | 'png', note). Captures the game window via X11, or the whole screen with full_screen.
 
     A game window that can't be captured is an error, never a silent switch to the whole screen: that would
-    hand the caller a picture of the user's other windows when it asked for the game."""
+    hand the caller a picture of the user's other windows when it asked for the game. An all-black capture means the
+    game stopped drawing; it is redrawn and captured again once, and the note says so."""
     check_crop(crop)
     if max_width < 1:
         raise DeadlockError("max_width must be positive")
     env = desktop_env()
-    whole = "pass full_screen=True to capture the whole screen instead"
+    capture = _capture_screen if full_screen else _capture_window
+    magick = shutil.which("magick") or shutil.which("convert")
+    note = None
+
     with tempfile.TemporaryDirectory() as td:
         raw = Path(td) / "shot.png"
-        if full_screen:
-            tools = [[t, "-b", "-n", "-f", "-o", str(raw)] for t in [shutil.which("spectacle")] if t]
-            tools += [[t, str(raw)] for t in [shutil.which("grim")] if t]
-            if not tools:
-                raise DeadlockError("no full-screen screenshot tool found (spectacle or grim)")
-            errors = []
-            for cmd in tools:
-                code, out = await _run(cmd, env)
-                if raw.is_file():
-                    break
-                errors.append(f"{Path(cmd[0]).name} failed (exit {code}): {out[-400:]}")
-            if not raw.is_file():
-                raise DeadlockError("screenshot failed:\n" + "\n".join(errors))
-        else:
-            if not (shutil.which("xdotool") and shutil.which("import")):
-                raise DeadlockError(f"capturing the game window needs xdotool and ImageMagick (import); {whole}")
-            find = ["xdotool", "search", "--name", "^Deadlock$"]
-            code, out = await _run(find, env, timeout=10)
-            win = (out.split() or [None])[0] if code == 0 else None
-            if not win:
-                raise DeadlockError(f"no Deadlock window found on the X display (is the game running?); {whole}")
-            code, out = await _run(["import", "-window", win, str(raw)], env)
-            if not raw.is_file():
-                # import cannot read an unmapped window and fails with an unrelated message, so say what is wrong
-                code, visible = await _run([*find[:2], "--onlyvisible", *find[2:]], env, timeout=10)
-                if not (code == 0 and visible.split()):
-                    raise DeadlockError("the Deadlock window is minimised or hidden, so it can't be captured (in fullscreen "
-                                        f"it minimises itself when it loses focus); restore it, or {whole}")
-                raise DeadlockError(f"capturing the Deadlock window failed: {out[-400:].strip()}; {whole}")
-        magick = shutil.which("magick") or shutil.which("convert")
+        await capture(raw, env)
         if not magick:
             if crop:
                 raise DeadlockError("crop needs ImageMagick (magick or convert)")
-            return raw.read_bytes(), "png"
+            return raw.read_bytes(), "png", None
+
+        if await _is_black(raw, magick, env):
+            await _redraw(env)
+            raw.unlink()
+            await capture(raw, env)
+            if await _is_black(raw, magick, env):
+                raise DeadlockError(f"the game is drawing a black frame ({BLACK_FRAME_CAUSE}) and toggling its "
+                                    "fullscreen state didn't bring it back; restart the game")
+            note = f"The game was drawing a black frame ({BLACK_FRAME_CAUSE}); toggled its fullscreen state to redraw it."
+
         small = Path(td) / "shot.jpg"
         ops = (["-crop", crop.strip(), "+repage"] if crop else []) + ["-resize", f"{max_width}x>", "-quality", "85"]
         code, out = await _run([magick, str(raw), *ops, str(small)], env, timeout=60)
@@ -180,5 +226,5 @@ async def screenshot(max_width: int = 1600, crop: str | None = None, full_screen
         if code != 0 or not small.is_file() or small.stat().st_size == 0 or "does not contain" in out:
             if crop:  # an uncropped full-size image is not what was asked for
                 raise DeadlockError(f"cropping the screenshot failed (is {crop!r} inside the image?): {out[-400:]}")
-            return raw.read_bytes(), "png"
-        return small.read_bytes(), "jpeg"
+            return raw.read_bytes(), "png", note
+        return small.read_bytes(), "jpeg", note

@@ -51,6 +51,9 @@ async def main(steps):
         await timed("css check", s.js_eval("$find('McpSmokeLabel').style.color"))
     if "shot" in steps:
         img = await s.screenshot()
+        if isinstance(img, list):
+            print("\n=== screenshot note:", img[0])
+            img = img[1]
         if isinstance(img, Image):
             open(SHOT, "wb").write(img.data)
             print("\n=== screenshot saved", SHOT)

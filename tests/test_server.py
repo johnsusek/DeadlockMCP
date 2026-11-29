@@ -414,6 +414,40 @@ async def test_screenshot_never_swaps_the_game_window_for_the_desktop(monkeypatc
     assert (await server.screenshot()).data == b"WINDOW"
 
 
+@pytest.mark.parametrize("frames,toggle_ok,outcome", [
+    (["black", "game"], True, "redrawn"),
+    (["black", "black"], True, "restart the game"),
+    (["black"], False, "xdotool 3.2021"),
+])
+async def test_screenshot_redraws_a_black_game(monkeypatch, frames, toggle_ok, outcome):
+    monkeypatch.setattr(game.shutil, "which", lambda n: f"/usr/bin/{n}")
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(game.asyncio, "sleep", lambda seconds: real_sleep(0))
+    captures, toggles = list(frames), []
+
+    async def run(cmd, env, timeout=20):
+        if cmd[:2] == ["xdotool", "search"]:
+            return 0, "94371843\n"
+        if cmd[:2] == ["xdotool", "windowstate"]:
+            toggles.append(cmd[2:])
+            return (0, "") if toggle_ok else (1, "xdotool: Unknown command: windowstate")
+        if cmd[0] == "import":
+            open(cmd[-1], "w").write(captures.pop(0))
+            return 0, ""
+        if cmd[-1] == "info:":  # the black-frame probe reports the brightest pixel
+            return 0, "0" if open(cmd[1]).read() == "black" else "0.93"
+        return 1, ""  # no resize: the raw capture comes back
+
+    monkeypatch.setattr(game, "_run", run)
+    out = await server.screenshot()
+    if outcome == "redrawn":
+        note, image = out
+        assert "black frame" in note and image.data == b"game"
+        assert toggles == [["--toggle", "FULLSCREEN", "94371843"]] * 2  # back to the window's own mode
+    else:
+        assert out.startswith("ERROR: the game is drawing a black frame") and outcome in out
+
+
 # ---------------------------------------------------------------- export_mod
 
 
