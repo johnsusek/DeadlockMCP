@@ -400,6 +400,13 @@ class Assets:
         # an outdated block (e.g. missing a newly configured extra mount) counts as not mounted
         return bool(m and all(p in m[0] for p in [self.cfg.mount_path, *self.cfg.extra_mounts]))
 
+    def unmounted_extras(self) -> list[str]:
+        """Extra mounts (e.g. citadel/addons) with no `Game` line in gameinfo.gi; a game update resets the file."""
+        gi = self.cfg.gameinfo
+        text = self._read_gameinfo(gi) if gi and gi.is_file() else ""
+        return [p for p in self.cfg.extra_mounts
+                if not re.search(rf"^[ \t]*Game[ \t]+{re.escape(p)}[ \t]*\r?$", text, re.M)]
+
     def set_mount(self, enable: bool, only_if: Callable[[], bool] | None = None) -> str:
         """Insert our search path ahead of `Game citadel`. The first Game path normally also becomes
         the MOD and DEFAULT_WRITE_PATH, so pin those back to citadel with explicit Mod/Write keys.

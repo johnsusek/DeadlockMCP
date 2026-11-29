@@ -15,6 +15,7 @@ from deadlock_mcp.config import Config
 from deadlock_mcp.consolelog import ConsoleLog
 from deadlock_mcp.env import desktop_env
 from deadlock_mcp.errors import BridgeError, DeadlockError
+from deadlock_mcp.vpk import write_vpk
 
 GAMEINFO = "\t\tSearchPaths\n\t\t{\n\t\t\tGame\t\t\t\tcitadel\n\t\t}\n"
 
@@ -421,6 +422,7 @@ async def test_export_mod_installs_into_next_free_slot_and_replaces_its_own(inst
     src.parent.mkdir(parents=True)
     src.write_bytes(b"v1")
     monkeypatch.setattr(server.assets, "addon_files", lambda: {"panorama/styles/hud.vcss_c": src})
+    write_vpk(install.pak_dir_vpk, {"panorama/styles/hud.vcss_c": b"shipped"})
     addons = install.citadel_dir / "addons"
     addons.mkdir()
     (addons / "pak01_dir.vpk").write_bytes(b"someone else's mod")
@@ -435,3 +437,24 @@ async def test_export_mod_installs_into_next_free_slot_and_replaces_its_own(inst
     info = json.loads(await server.export_mod("my hud", install=True))
     assert info["installed"] == str(addons / "pak03_dir.vpk")  # never overwrites a file we didn't write
     assert "installed" not in json.loads(await server.export_mod("other"))
+
+
+async def test_status_flags_mods_a_game_update_broke(install, monkeypatch):
+    src = install.cache_dir / "hud.vxml_c"
+    src.parent.mkdir(parents=True)
+    src.write_bytes(b"mine")
+    monkeypatch.setattr(server.assets, "addon_files", lambda: {"panorama/layout/hud.vxml_c": src,
+                                                               "panorama/styles/mods/new.vcss_c": src})
+    write_vpk(install.pak_dir_vpk, {"panorama/layout/hud.vxml_c": b"v1"})
+    await server.export_mod("my hud", install=True)
+    assert json.loads((install.mods_dir / "my_hud" / server.GAME_FILES).read_text()).keys() == {"panorama/layout/hud.vxml_c"}
+    server.assets.set_mount(False)  # citadel/addons mounted, as after any launch
+    assert "warnings" not in json.loads(await server.status())
+
+    (install.citadel_dir / "gameinfo.gi").write_text(GAMEINFO)  # the update ships Valve's gameinfo.gi
+    write_vpk(install.pak_dir_vpk, {"panorama/layout/hud.vxml_c": b"v2"})
+    w = "\n".join(json.loads(await server.status())["warnings"])
+    assert "does not mount citadel/addons" in w and "addons_mount(False)" in w
+    assert "game updated hud.vxml_c since export_mod('my_hud')" in w
+    server.assets.set_mount(False)
+    assert "does not mount" not in "\n".join(json.loads(await server.status())["warnings"])

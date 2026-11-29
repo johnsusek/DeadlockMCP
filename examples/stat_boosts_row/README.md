@@ -21,4 +21,4 @@ The game layout is not included here because it's Valve's file. To rebuild:
 4. `export_mod("stat_boosts_row", install=True)` writes `~/.local/share/deadlock-mcp/mods/stat_boosts_row/pak01_dir.vpk`
    and copies it into `game/citadel/addons/` as the next free `pakNN_dir.vpk`.
 
-Every game update that changes this layout means repeating step 1–4.
+Every game update that changes this layout means repeating step 1–4; `status` warns when that's needed.

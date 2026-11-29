@@ -117,6 +117,33 @@ def _game_build_warnings(manifest: dict) -> list[str]:
             "run bridge_install"]
 
 
+GAME_FILES = "game_files.json"  # next to an exported mod: CRC of each game file it overrides, at export time
+
+
+def _mod_warnings() -> list[str]:
+    """Would the installed mods load, and do they still override the current game build's files?"""
+    addons = cfg.citadel_dir / "addons" if cfg.citadel_dir else None
+    warnings = []
+
+    if addons and any(addons.glob("pak*_dir.vpk")) and (missing := assets.unmounted_extras()):
+        warnings.append(f"gameinfo.gi does not mount {', '.join(missing)} (a game update resets it), so installed "
+                        "mods are skipped; run addons_mount(False) to add it back")
+
+    for record in sorted(cfg.mods_dir.glob(f"*/{GAME_FILES}")):
+        if not (record.parent / "installed_as").is_file():
+            continue
+
+        try:
+            vpk, crcs = assets.vpk, json.loads(record.read_text())
+        except (AssetError, OSError, ValueError) as e:
+            return [*warnings, f"cannot check installed mods against the game build: {e}"]
+
+        if changed := [f for f, crc in crcs.items() if f not in vpk or vpk.crc(f) != crc]:
+            warnings.append(f"game updated {', '.join(os.path.basename(f) for f in changed)} since export_mod"
+                            f"('{record.parent.name}'); redo the edit on a fresh ui_source, compile_source and export again")
+    return warnings
+
+
 def _launch_age() -> float | None:
     """Seconds since the last launch_game whose watchdog has not finished (None if there is none)."""
     try:
@@ -152,7 +179,7 @@ async def status() -> str:
     stale_install = installed and manifest.get("bridge_version") != bridge_version()  # no manifest: built by old code
     if stale_install:
         warnings.append("installed bridge is older than this code; run bridge_install and restart the game")
-    warnings += _game_build_warnings(manifest)
+    warnings += _game_build_warnings(manifest) + _mod_warnings()
     info: dict = {
         "deadlock_dir": str(cfg.deadlock_dir),
         "game_running": running,
@@ -652,8 +679,10 @@ async def export_mod(name: str, include: str = "", install: bool = False) -> str
     out = cfg.mods_dir / re.sub(r"[^\w.-]", "_", name) / "pak01_dir.vpk"
 
     def pack() -> Path | None:
+        vpk = assets.vpk
         out.parent.mkdir(parents=True, exist_ok=True)
         write_vpk(out, {rel: p.read_bytes() for rel, p in files.items()})
+        (out.parent / GAME_FILES).write_text(json.dumps({rel: vpk.crc(rel) for rel in files if rel in vpk}))
         return _install_mod(out) if install else None
 
     installed = await asyncio.to_thread(pack)

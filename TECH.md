@@ -12,7 +12,7 @@ On first use, `bridge_install` decompiles the three UI host layouts, injects the
 
 | tool | what it does |
 |---|---|
-| `status` | game, addon and bridge state; pings each loaded UI at once; `warnings` says what to fix (stale bridge after a game or tool update, addon left mounted after a crash) |
+| `status` | game, addon and bridge state; pings each loaded UI at once; `warnings` says what to fix (stale bridge after a game or tool update, addon left mounted after a crash, a game update that reset `gameinfo.gi` or changed a file an installed mod overrides) |
 | `setup` | installs the toolchain (see above); lists missing system tools with the install command for the distro (apt, dnf, pacman, zypper, rpm-ostree) |
 | `launch_game` / `quit_game` | runs `deadlock.exe` directly via `umu-run` in Steam's prefix (no launch-options prompt, no shader pre-cache), adding `-console -condebug -dev -novid`; `via_steam=True` uses `steam -applaunch` (native, Snap or Flatpak Steam) instead; `map="new_player_basics"` boots into the sandbox with the full match HUD; refuses to launch if the dev addon can't be mounted |
 | `console_log` | tail of `console.log` (Panorama errors, `$.Msg` output) |
