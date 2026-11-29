@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "deadlock": {
-      "command": ".venv/bin/python",
-      "args": ["-m", "deadlock_mcp"]
+      "command": "uv",
+      "args": ["run", "deadlock-mcp"]
     }
   }
 }

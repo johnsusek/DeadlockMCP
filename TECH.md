@@ -2,7 +2,7 @@
 
 ## Setup
 
-Client config: [README.md](README.md#getting-started). For development, `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'`; the included `.mcp.json` runs that checkout for clients that read project-level MCP config.
+Client config: [README.md](README.md#getting-started). For development, `uv sync --extra dev`; the included `.mcp.json` runs that checkout with `uv run` for clients that read project-level MCP config, which rebuilds `.venv` when the system Python changes.
 
 `setup` installs the toolchain into the data dir, running the long steps (Source 2 Viewer download, CSDK download with `gdown` and extraction with `7z`, `proton run` from the Proton build the compiler's wine belongs to, which sets up the DXVK the compiler needs) as background tasks, so each call returns at once with each step's state. If the Google Drive download fails it looks for a `*CSDK*13*.7z` in `~/Downloads` instead.
 
